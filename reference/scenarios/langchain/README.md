@@ -15,6 +15,7 @@ execution.
 | plan | Yes — Plan-and-Execute planning phase | ✅ Implemented |
 | execute_tool | Yes — `BaseTool.invoke()` runs the tool | ✅ Implemented with a [duration histogram](../../../docs/gen-ai/registry/metrics/gen_ai.execute_tool.duration.md) |
 | execute_tool (command) | Yes — `ShellToolMiddleware`'s `shell` tool runs a general command | ✅ Implemented with the same duration histogram |
+| authorization decision | Yes — `AutoModeMiddleware` gates a configured tool | ✅ Implemented for approvals across automatic retries |
 
 The `invoke_agent` example assumes content capture is enabled.
 
@@ -34,3 +35,16 @@ raised exception produces a correlated `gen_ai.execute_tool.exception` WARN log.
 
 The internal agent invocation error handler records a correlated
 `gen_ai.invoke_agent.exception` WARN log. This scenario does not exercise that path.
+
+In `authorized_retries`, a mock classifier returns a low risk score. LangChain's
+`AutoModeMiddleware` decides whether to call its handler for the guarded tool.
+The handler records the system approval with a fresh local ID. The tool times
+out twice before succeeding. Both middleware orders produce one tool span.
+
+- Gate outside `ToolRetryMiddleware` — one approval covers all three attempts.
+  The span carries the decision event's ID.
+- Gate inside — three approvals produce three events. The span omits the ID.
+
+The checks compare tool entries with exported events and spans. The tool
+counter never determines the span attribute. The original unguarded calls
+also omit the ID, so absence alone cannot distinguish these cases.

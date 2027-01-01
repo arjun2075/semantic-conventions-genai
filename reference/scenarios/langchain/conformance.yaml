@@ -11,12 +11,6 @@ env:
 scenarios:
   reference:
     run: uv run --frozen --python 3.12 --project . python scenario.py
-    expected_violations:
-      - id: genai_expected_attribute_missing
-        context:
-          missing_attribute: gen_ai.authorization.decision.id
-          operation: execute_tool
-        reason: The reference scenario performs no authorization step for tool calls, so no authorization decision id is recorded.
     events:
       - gen_ai.execute_tool.exception
     metrics:
@@ -54,3 +48,24 @@ scenarios:
           attributes:
             gen_ai.agent.invocation.root:
               present: false
+  authorized_retries:
+    run: uv run --frozen --python 3.12 --project . python -c 'import scenario; scenario.authorized_retries()'
+    events:
+      - gen_ai.authorization.decision
+    metrics:
+      - gen_ai.execute_tool.duration
+    spans:
+      - match:
+          attributes:
+            gen_ai.operation.name: execute_tool
+          type: gen_ai.execute_tool
+        expect:
+          count: 2
+      - match:
+          attributes:
+            gen_ai.operation.name: invoke_agent
+          type: gen_ai.invoke_agent.internal
+        expect:
+          count: 2
+          attributes:
+            gen_ai.agent.invocation.root: true

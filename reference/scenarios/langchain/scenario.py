@@ -478,6 +478,7 @@ def _run_and_check_tools(tp, lp):
         assert duration == (span.end_time - span.start_time) / 1_000_000_000
         assert attributes == {key: span.attributes[key] for key in metric_keys if key in span.attributes}
 
+    assert all("gen_ai.authorization.decision.id" not in s.attributes for s in tool_spans)
     weather, handled, raised, shell, timed_out = tool_spans
     assert "error.type" not in weather.attributes and "error.type" not in shell.attributes
     assert shell.attributes["gen_ai.agent.name"] == "shell-agent"
@@ -492,6 +493,144 @@ def _run_and_check_tools(tp, lp):
     assert log.event_name == "gen_ai.execute_tool.exception"
     assert log.severity_number == SeverityNumber.WARN
     assert log.trace_id == raised.context.trace_id and log.span_id == raised.context.span_id
+
+
+def _authorized_retry(tp, lp, *, reevaluate):
+    """Move the same LangChain gate across the retry boundary."""
+    from contextvars import ContextVar
+    from uuid import uuid4
+
+    from langchain.agents import create_agent
+    from langchain.agents.middleware import AutoModeMiddleware, ToolRetryMiddleware, wrap_tool_call
+    from langchain_core.decisions import BaseDecisionModel, ClassifierResponse, NoulAnswer
+    from langchain_core.messages import AIMessage, ToolMessage
+    from langchain_openai import ChatOpenAI
+    from opentelemetry.context import get_current
+
+    class LowRisk(BaseDecisionModel):
+        @property
+        def _provider(self):
+            return "mock"
+
+        def _classify(self, state, questions):
+            return ClassifierResponse(
+                model=self.model, answers={k: NoulAnswer(type="noul", noul=0.0) for k in questions}
+            )
+
+    key = "gen_ai.authorization.decision.id"
+    active = ContextVar("active_decision")
+    entries = []
+
+    @tool
+    def weather(location: str) -> str:
+        """Get the current weather for a location."""
+        entries.append(active.get())
+        if len(entries) < 3:
+            raise TimeoutError
+        return f"Sunny in {location}"
+
+    # One guarded tool. Auto Mode invokes its handler only after allowing it.
+    gate = AutoModeMiddleware(tools=[weather], classifier=LowRisk(model="mock"))
+    retry = ToolRetryMiddleware(max_retries=2, retry_on=(TimeoutError,), initial_delay=0, jitter=False)
+
+    @wrap_tool_call
+    def authorize(request, handler):
+        def approved(req):
+            decision = uuid4().hex
+            reference_event_logger().emit(
+                event_name="gen_ai.authorization.decision",
+                timestamp=time.time_ns(),
+                context=agent_context,
+                severity_number=SeverityNumber.INFO,
+                attributes={
+                    key: decision,
+                    "gen_ai.authorization.decision.outcome": "approved",
+                    "gen_ai.authorization.decider.type": "system",
+                    "gen_ai.tool.name": req.tool_call["name"],
+                    "gen_ai.tool.call.id": req.tool_call["id"],
+                },
+            )
+            token = active.set(decision)
+            try:
+                return handler(req)
+            finally:
+                active.reset(token)
+
+        return gate.wrap_tool_call(request, approved)
+
+    # The outer middleware sees one logical call. The innermost sees each dispatch.
+    observed = ContextVar("decisions_per_call")
+
+    @wrap_tool_call
+    def dispatch(request, handler):
+        observed.get().append(active.get(None))
+        return handler(request)
+
+    @wrap_tool_call
+    def logical(request, handler):
+        dispatches = []
+        token = observed.set(dispatches)
+        try:
+            with _tool_span(request.tool) as (span, _):
+                span.set_attribute("gen_ai.tool.call.id", request.tool_call["id"])
+                result = handler(request)
+                if dispatches and dispatches[0] is not None and len(set(dispatches)) == 1:
+                    span.set_attribute(key, dispatches[0])
+                return result
+        finally:
+            observed.reset(token)
+
+    spans = InMemorySpanExporter()
+    logs = InMemoryLogRecordExporter()
+    tp.add_span_processor(SimpleSpanProcessor(spans))
+    lp.add_log_record_processor(SimpleLogRecordProcessor(logs))
+    model = ChatOpenAI(model=AGENT_MODEL, base_url=MOCK_BASE_URL, api_key="mock-key")
+    order = [retry, authorize] if reevaluate else [authorize, retry]
+    agent = create_agent(model=model, tools=[weather], middleware=[logical, *order, dispatch], name=AGENT_NAME)
+    with _reference_tracer.start_as_current_span(
+        f"invoke_agent {agent.name}",
+        attributes={
+            "gen_ai.operation.name": "invoke_agent",
+            "gen_ai.agent.name": agent.name,
+            "gen_ai.agent.invocation.root": is_root_invocation(),
+            "gen_ai.request.model": model.model_name,
+        },
+    ) as invocation:
+        agent_context = get_current()
+        messages = agent.invoke({"messages": [{"role": "user", "content": "What's the weather in Seattle?"}]})[
+            "messages"
+        ]
+        replies = [m for m in messages if isinstance(m, AIMessage)]
+        invocation.set_attribute("gen_ai.response.finish_reasons", [replies[-1].response_metadata["finish_reason"]])
+        for field in ("input_tokens", "output_tokens"):
+            invocation.set_attribute(f"gen_ai.usage.{field}", sum(m.usage_metadata[field] for m in replies))
+
+    (result,) = [m for m in messages if isinstance(m, ToolMessage)]
+    assert result.status == "success" and len(entries) == 3
+    (span,) = [s for s in spans.get_finished_spans() if s.attributes["gen_ai.operation.name"] == "execute_tool"]
+    assert span.parent.span_id == invocation.get_span_context().span_id
+    assert span.attributes["gen_ai.tool.call.id"] == result.tool_call_id
+    records = [r.log_record for r in logs.get_finished_logs()]
+    assert len(records) == (3 if reevaluate else 1)
+    for record in records:
+        assert record.event_name == "gen_ai.authorization.decision"
+        assert record.span_id == span.parent.span_id and record.trace_id == span.context.trace_id
+        assert record.attributes["gen_ai.tool.call.id"] == result.tool_call_id
+        assert record.attributes["gen_ai.authorization.decision.outcome"] == "approved"
+        assert record.attributes["gen_ai.tool.name"] == result.name
+    ids = [r.attributes[key] for r in records]
+    assert len(set(ids)) == len(ids)
+    if reevaluate:
+        assert entries == ids and key not in span.attributes
+    else:
+        assert entries == ids * 3 and span.attributes[key] == ids[0]
+
+
+def authorized_retries():
+    tp, lp, mp = setup_otel()
+    _authorized_retry(tp, lp, reevaluate=False)
+    _authorized_retry(tp, lp, reevaluate=True)
+    flush_and_shutdown(tp, lp, mp)
 
 
 def main():

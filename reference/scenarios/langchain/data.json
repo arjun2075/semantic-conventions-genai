@@ -3,6 +3,7 @@
     "gen_ai.execute_tool": [
       "error.type",
       "gen_ai.agent.name",
+      "gen_ai.authorization.decision.id",
       "gen_ai.operation.name",
       "gen_ai.tool.call.arguments",
       "gen_ai.tool.call.arguments_ref",
@@ -40,6 +41,13 @@
     ]
   },
   "events": {
+    "gen_ai.authorization.decision": [
+      "gen_ai.authorization.decider.type",
+      "gen_ai.authorization.decision.id",
+      "gen_ai.authorization.decision.outcome",
+      "gen_ai.tool.call.id",
+      "gen_ai.tool.name"
+    ],
     "gen_ai.execute_tool.exception": [
       "exception.message",
       "exception.stacktrace",
@@ -58,36 +66,5 @@
     ]
   },
   "entities": {},
-  "findings": [
-    {
-      "id": "genai_expected_attribute_missing",
-      "message": "Span 'execute_tool get_forecast' (operation 'execute_tool') is missing expected attribute 'gen_ai.authorization.decision.id'",
-      "signal_type": "span",
-      "signal_name": "execute_tool get_forecast",
-      "context": {
-        "missing_attribute": "gen_ai.authorization.decision.id",
-        "operation": "execute_tool"
-      }
-    },
-    {
-      "id": "genai_expected_attribute_missing",
-      "message": "Span 'execute_tool get_weather' (operation 'execute_tool') is missing expected attribute 'gen_ai.authorization.decision.id'",
-      "signal_type": "span",
-      "signal_name": "execute_tool get_weather",
-      "context": {
-        "missing_attribute": "gen_ai.authorization.decision.id",
-        "operation": "execute_tool"
-      }
-    },
-    {
-      "id": "genai_expected_attribute_missing",
-      "message": "Span 'execute_tool shell' (operation 'execute_tool') is missing expected attribute 'gen_ai.authorization.decision.id'",
-      "signal_type": "span",
-      "signal_name": "execute_tool shell",
-      "context": {
-        "missing_attribute": "gen_ai.authorization.decision.id",
-        "operation": "execute_tool"
-      }
-    }
-  ]
+  "findings": []
 }
