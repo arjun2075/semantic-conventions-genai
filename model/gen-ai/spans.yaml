@@ -1037,7 +1037,12 @@ spans:
         requirement_level:
           conditionally_required: If and only if the model or provider supplied a tool call identifier.
       - ref: gen_ai.authorization.decision.id
-        requirement_level: recommended
+        requirement_level:
+          recommended: >-
+            When the same authorization decision covers every dispatch represented
+            by the span. If different decisions apply or the instrumentation
+            cannot establish that one decision covers them all, it SHOULD omit
+            the attribute.
       - ref: gen_ai.tool.description
         requirement_level:
           recommended: If available.

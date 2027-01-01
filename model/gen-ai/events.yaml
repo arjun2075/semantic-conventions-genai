@@ -128,12 +128,9 @@ events:
       link. A denied call may never get a tool span.
 
       Each decision evaluation SHOULD record its own event with its own
-      `gen_ai.authorization.decision.id`. A dispatch that reuses an earlier
-      decision is not a new evaluation and records no new event: each
-      dispatched tool span records the identifier of the decision it relied
-      on, so a retry relying on the same decision carries the same identifier
-      on every dispatch, and only a fresh evaluation records a new event with
-      a new identifier. Matching identifiers alone cannot establish that a
+      `gen_ai.authorization.decision.id`, even when a single `execute_tool`
+      span covers multiple attempts. A retry that reuses an earlier decision
+      records no new decision event. Matching identifiers alone cannot establish that a
       changed request is still covered by the earlier decision. An approved
       event does not by itself mean the tool executed. Pending, escalation,
       and timeout states are not denied outcomes; this event covers final
