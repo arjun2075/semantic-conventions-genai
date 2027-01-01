@@ -12,7 +12,7 @@ The event name MUST be `gen_ai.authorization.decision`.
 This log event captures an authorization decision for a tool call: whether the call was approved or denied, and which call the decision governs. One log event SHOULD be recorded per decision evaluation, correlated to the nearest enclosing invoke agent span and timestamped at decision time.
 
 If approval completes after that span has ended or in another process, the log event SHOULD be emitted with the original trace context or a link. A denied call may never get a tool span.
-Each decision evaluation SHOULD record its own event with its own `gen_ai.authorization.decision.id`. A dispatch that reuses an earlier decision is not a new evaluation and records no new event: each dispatched tool span records the identifier of the decision it relied on, so a retry relying on the same decision carries the same identifier on every dispatch, and only a fresh evaluation records a new event with a new identifier. Matching identifiers alone cannot establish that a changed request is still covered by the earlier decision. An approved event does not by itself mean the tool executed. Pending, escalation, and timeout states are not denied outcomes; this event covers final `approved` or `denied` decisions only.
+Each decision evaluation SHOULD record its own event with its own `gen_ai.authorization.decision.id`, even when a single `execute_tool` span covers multiple attempts. A retry that reuses an earlier decision records no new decision event. Matching identifiers alone cannot establish that a changed request is still covered by the earlier decision. An approved event does not by itself mean the tool executed. Pending, escalation, and timeout states are not denied outcomes; this event covers final `approved` or `denied` decisions only.
 This event is correlation, not an audit log: sampled telemetry can drop events. The durable decision record is written independently of telemetry before dispatch, and the decision identifier joins this event back to that record. Tool arguments and subject content are not carried on this event.
 Instrumentations SHOULD set the severity to INFO (severity number 9) when recording this event.
 
@@ -38,10 +38,8 @@ tool arguments, policy bodies, evidence hashes, or user data.
 
 The instrumentation that records the decision generates the identifier
 at the time of the evaluation; it is unique per decision evaluation
-within that instrumentation's scope. Each dispatch of a call records
-the identifier of the decision that authorized that dispatch: a retry
-that reuses an earlier decision records the same identifier, and a
-retry that is re-evaluated records the new decision's identifier.
+within that instrumentation's scope. Retries that reuse an earlier
+decision share its identifier. A fresh evaluation gets a new identifier.
 
 **[2] `gen_ai.authorization.policy.id`:** The identifier points to a producer-owned policy record. It MUST NOT
 carry the policy body or the limit values the policy applied.
