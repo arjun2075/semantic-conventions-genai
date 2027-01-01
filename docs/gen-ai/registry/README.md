@@ -237,10 +237,8 @@ tool arguments, policy bodies, evidence hashes, or user data.
 
 The instrumentation that records the decision generates the identifier
 at the time of the evaluation; it is unique per decision evaluation
-within that instrumentation's scope. Each dispatch of a call records
-the identifier of the decision that authorized that dispatch: a retry
-that reuses an earlier decision records the same identifier, and a
-retry that is re-evaluated records the new decision's identifier.
+within that instrumentation's scope. Retries that reuse an earlier
+decision share its identifier. A fresh evaluation gets a new identifier.
 
 **[6] `gen_ai.authorization.decision.reason`:** The code carries no free text. Producers SHOULD use short snake_case
 codes from a small, stable vocabulary.

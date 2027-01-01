@@ -6,10 +6,10 @@
 
 | Attribute | Supporting Libraries |
 | --- | --- |
-| gen_ai.authorization.decider.type | [pydantic-ai] |
-| gen_ai.authorization.decision.id | [pydantic-ai] |
-| gen_ai.authorization.decision.outcome | [pydantic-ai] |
-| gen_ai.tool.name | [pydantic-ai] |
+| gen_ai.authorization.decider.type | [langchain], [pydantic-ai] |
+| gen_ai.authorization.decision.id | [langchain], [pydantic-ai] |
+| gen_ai.authorization.decision.outcome | [langchain], [pydantic-ai] |
+| gen_ai.tool.name | [langchain], [pydantic-ai] |
 
 ## Conditionally Required
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | gen_ai.authorization.policy.id | (none) |
 | gen_ai.authorization.policy.version | (none) |
-| gen_ai.tool.call.id | [pydantic-ai] |
+| gen_ai.tool.call.id | [langchain], [pydantic-ai] |
 
 ## Recommended
 
@@ -32,4 +32,5 @@
 | gen_ai.authorization.decider.reference | (none) |
 | gen_ai.authorization.request.version | (none) |
 
+[langchain]: ../scenarios/langchain/scenario.py
 [pydantic-ai]: ../scenarios/pydantic-ai/scenario.py
